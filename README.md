@@ -8,7 +8,7 @@ A small Rust library providing a typed interface to the Tart CLI. Mechanisms, no
 
 Binary discovery, VM discovery, typed launch options, process lifecycle, inspection and IP lookup.
 
-See [definition of done](docs/definition-of-done.md) and [engineering rules](AGENTS.md).
+See [roadmap](docs/roadmap.md), [definition of done](docs/definition-of-done.md) and [engineering rules](AGENTS.md).
 
 ## Development
 
