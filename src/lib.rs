@@ -17,6 +17,7 @@ pub enum Error {
     InvalidVersionOutput,
     InvalidInventory(serde_json::Error),
     InvalidVmName,
+    InvalidVmDirectory,
     InvalidResources,
     InvalidRunOptions,
     InvalidIpOutput,
@@ -36,6 +37,7 @@ impl fmt::Display for Error {
             Self::CommandFailed { status, .. } => write!(f, "Tart command failed: {status}"),
             Self::InvalidInventory(error) => write!(f, "Invalid Tart inventory: {error}"),
             Self::InvalidVmName => write!(f, "Invalid VM name"),
+            Self::InvalidVmDirectory => write!(f, "Invalid or unsupported local VM directory"),
             Self::InvalidResources => write!(f, "Invalid VM resource configuration"),
             Self::InvalidRunOptions => write!(f, "Invalid VM run options"),
             Self::InvalidIpOutput => write!(f, "Invalid Tart IPv4 output"),
@@ -57,6 +59,15 @@ impl std::error::Error for Error {
             _ => None,
         }
     }
+}
+
+/// Filesystem observation, not proof of ownership or a persistent volume UUID.
+#[cfg(unix)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalDirectoryIdentity {
+    pub device: u64,
+    pub inode: u64,
+    pub created: std::time::SystemTime,
 }
 
 #[derive(Debug, Clone)]
@@ -142,6 +153,42 @@ impl TartClient {
         validate_local_name(name)?;
         let output = self.bounded_output(&["get", name, "--format", "json"], timeout)?;
         serde_json::from_slice(&output).map_err(Error::InvalidInventory)
+    }
+
+    /// Observe a local standalone VM directory without invoking Tart.
+    /// Requires an explicit absolute home; rejects symlinked path components.
+    /// Caller must exclude concurrent changes and verify persistent volume identity.
+    #[cfg(unix)]
+    pub fn local_directory_identity(&self, name: &str) -> Result<LocalDirectoryIdentity, Error> {
+        use std::os::unix::fs::MetadataExt;
+        validate_local_name(name)?;
+        let home = self.home.as_ref().filter(|path| path.is_absolute()).ok_or(Error::InvalidVmDirectory)?;
+        let directory = home.join("vms").join(name);
+        if fs::canonicalize(&directory).map_err(Error::Io)? != directory {
+            return Err(Error::InvalidVmDirectory);
+        }
+        let metadata = fs::symlink_metadata(&directory).map_err(Error::Io)?;
+        if !metadata.is_dir() {
+            return Err(Error::InvalidVmDirectory);
+        }
+        for file in ["config.json", "nvram.bin", "disk.img"] {
+            let entry = fs::symlink_metadata(directory.join(file)).map_err(Error::Io)?;
+            if !entry.is_file() || entry.dev() != metadata.dev() {
+                return Err(Error::InvalidVmDirectory);
+            }
+        }
+        match fs::symlink_metadata(directory.join("overlay.asif")) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(Error::Io(error)),
+            Ok(_) => return Err(Error::InvalidVmDirectory),
+        }
+        let created = metadata.created().map_err(Error::Io)?;
+        let after = fs::symlink_metadata(&directory).map_err(Error::Io)?;
+        if !after.is_dir() || after.dev() != metadata.dev() || after.ino() != metadata.ino()
+            || after.created().map_err(Error::Io)? != created {
+            return Err(Error::InvalidVmDirectory);
+        }
+        Ok(LocalDirectoryIdentity { device: metadata.dev(), inode: metadata.ino(), created })
     }
 
     /// Clone a local VM without requesting overwrite or automatic pruning.
