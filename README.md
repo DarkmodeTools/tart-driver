@@ -57,3 +57,7 @@ Schema references: [List.swift](https://github.com/openai/tart/blob/main/Sources
 ## Bounded inventory (TD6b)
 
 Use `list_timeout(Duration)` and `inspect_timeout(name, Duration)` in orchestration loops. Existing list/inspect methods remain unbounded for compatibility. Bounded calls share TD5 capture limits, discarded stderr and best-effort child termination; a reader may outlive the deadline if descendants retain stdout. Errors are not empty inventory. Inspection accepts local names only. Deletion verification uses the same bounded list API.
+
+## Local filesystem identity
+
+On Unix, local_directory_identity observes device, inode and creation time for standalone VMs under an explicit canonical absolute TART_HOME/vms/name. Verified against upstream VMStorageLocal.swift and VMDirectory.swift. Requires regular config.json, nvram.bin and disk.img on the same device, rejects symlinks and stacked layouts. No Tart subprocess or directory creation. Missing creation time fails closed. Device numbers are not persistent volume UUIDs; callers must independently verify volume identity and exclude concurrent changes. This is not an atomic filesystem snapshot or proof of ownership. Real macOS validation remains pending.
