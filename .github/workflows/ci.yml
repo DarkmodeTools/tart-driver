@@ -14,6 +14,7 @@ permissions:
   contents: read
 jobs:
   format:
+    if: ${{ false }} # Enable when the Rust workspace is scaffolded.
     outputs:
       changed: ${{ steps.patch.outputs.changed }}
     runs-on: ubuntu-24.04
@@ -106,7 +107,7 @@ jobs:
   acceptance:
     name: Final Rust acceptance
     needs: [format, correct, check]
-    if: always()
+    if: always() && needs.format.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
