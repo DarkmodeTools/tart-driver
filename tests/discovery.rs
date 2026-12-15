@@ -488,3 +488,30 @@ fn bounded_observation_propagates_timeout_and_errors() {
         Err(Error::CommandFailed { .. })
     ));
 }
+
+#[test]
+fn local_identity_rejects_missing_and_symlinked_layouts() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let fixture = Fixture::new();
+    let home = fs::canonicalize(&fixture.0).unwrap();
+    let client = TartClient::from_executable(fixture.executable("exit 99")).unwrap().with_home(&home);
+    let vm = home.join("vms/worker");
+    fs::create_dir_all(&vm).unwrap();
+    assert!(client.local_directory_identity("worker").is_err());
+    for file in ["config.json", "nvram.bin", "disk.img"] {
+        fs::write(vm.join(file), "").unwrap();
+    }
+    // Some filesystems do not expose creation time; absence must fail closed.
+    if fs::metadata(&vm).unwrap().created().is_ok() {
+        let identity = client.local_directory_identity("worker").unwrap();
+        assert_eq!(identity, client.local_directory_identity("worker").unwrap());
+    } else {
+        assert!(client.local_directory_identity("worker").is_err());
+    }
+    std::os::unix::fs::symlink(&vm, home.join("vms/alias")).unwrap();
+    assert!(client.local_directory_identity("alias").is_err());
+    fs::remove_file(vm.join("disk.img")).unwrap();
+    std::os::unix::fs::symlink(vm.join("config.json"), vm.join("disk.img")).unwrap();
+    assert!(client.local_directory_identity("worker").is_err());
+    assert!(client.local_directory_identity("../worker").is_err());
+}
