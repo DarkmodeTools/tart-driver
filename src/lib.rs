@@ -2,7 +2,8 @@
 use std::{
     env, fmt, fs, io,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus},
+    process::{Command, ExitStatus, Stdio},
+    time::{Duration, Instant},
 };
 
 #[derive(Debug)]
@@ -14,6 +15,8 @@ pub enum Error {
     InvalidVersionOutput,
     InvalidInventory(serde_json::Error),
     InvalidVmName,
+    InvalidResources,
+    TimedOut,
 }
 
 impl fmt::Display for Error {
@@ -27,6 +30,8 @@ impl fmt::Display for Error {
             Self::CommandFailed { status, .. } => write!(f, "Tart command failed: {status}"),
             Self::InvalidInventory(error) => write!(f, "Invalid Tart inventory: {error}"),
             Self::InvalidVmName => write!(f, "Invalid VM name"),
+            Self::InvalidResources => write!(f, "Invalid VM resource configuration"),
+            Self::TimedOut => write!(f, "Tart command timed out; VM state may have changed"),
             Self::InvalidVersionOutput => {
                 write!(f, "Tart returned empty or invalid UTF-8 version output")
             }
@@ -110,18 +115,65 @@ impl TartClient {
 
     /// Inspect a local VM without changing its configuration.
     pub fn inspect(&self, name: &str) -> Result<VmDetails, Error> {
-        if name.is_empty()
-            || name.starts_with('-')
-            || name.contains('/')
-            || name.contains('\\')
-            || name == "."
-            || name == ".."
-            || name.chars().any(char::is_control)
-        {
-            return Err(Error::InvalidVmName);
-        }
+        validate_name(name)?;
         let output = self.output(&["get", name, "--format", "json"])?;
         serde_json::from_slice(&output).map_err(Error::InvalidInventory)
+    }
+
+    /// Clone a local VM without requesting overwrite or automatic pruning.
+    pub fn clone_local(&self, source: &str, destination: &str, timeout: Duration) -> Result<(), Error> {
+        validate_name(source)?;
+        validate_name(destination)?;
+        if source == destination || source.contains(':') || destination.contains(':') {
+            return Err(Error::InvalidVmName);
+        }
+        self.mutate(&["clone", source, destination], timeout)
+    }
+
+    /// Set CPU count and memory in MiB. Caller must authorize the target.
+    pub fn configure_resources(&self, name: &str, resources: VmResources, timeout: Duration) -> Result<(), Error> {
+        validate_name(name)?;
+        if resources.cpu == 0 || resources.memory_mib == 0 || resources.memory_mib > u64::MAX / (1024 * 1024) {
+            return Err(Error::InvalidResources);
+        }
+        let cpu = resources.cpu.to_string();
+        let memory = resources.memory_mib.to_string();
+        self.mutate(&["set", name, "--cpu", &cpu, "--memory", &memory], timeout)
+    }
+
+    // Mutation output is discarded to avoid pipe backpressure or inherited
+    // descriptors preventing a bounded wait. Exit status remains available.
+    fn mutate(&self, args: &[&str], timeout: Duration) -> Result<(), Error> {
+        if timeout.is_zero() {
+            return Err(Error::TimedOut);
+        }
+        let started = Instant::now();
+        let mut command = Command::new(&self.executable);
+        command.args(args).env("TART_NO_AUTO_PRUNE", "1")
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        if let Some(home) = &self.home {
+            command.env("TART_HOME", home);
+        }
+        let mut child = command.spawn().map_err(Error::Io)?;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => return Err(Error::CommandFailed { status, stderr: String::new() }),
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(Error::Io(error));
+                }
+            }
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                let _ = child.kill();
+                child.wait().map_err(Error::Io)?;
+                return Err(Error::TimedOut);
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(10)));
+        }
     }
 
     fn output(&self, args: &[&str]) -> Result<Vec<u8>, Error> {
@@ -182,4 +234,24 @@ pub struct VmDetails {
     pub mac_address: String,
     pub running: bool,
     pub state: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmResources {
+    pub cpu: u16,
+    pub memory_mib: u64,
+}
+
+fn validate_name(name: &str) -> Result<(), Error> {
+    if name.is_empty()
+        || name.starts_with('-')
+        || name.contains('/')
+        || name.contains('\\')
+        || name == "."
+        || name == ".."
+        || name.chars().any(char::is_control)
+    {
+        return Err(Error::InvalidVmName);
+    }
+    Ok(())
 }
