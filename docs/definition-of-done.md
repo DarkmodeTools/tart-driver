@@ -11,3 +11,5 @@
 - Document public API, examples, supported Tart versions and release under 0BSD.
 
 Non-goals: generic hypervisor abstraction, scheduling, SSH provisioning, persistent state, UI.
+
+All changes must also satisfy the engineering definition of done in [AGENTS.md](../AGENTS.md).
