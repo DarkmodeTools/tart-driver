@@ -96,13 +96,14 @@ fn reports_failed_command() {
 
 #[test]
 fn rejects_empty_or_invalid_version() {
-    let fixture = Fixture::new();
     for body in ["printf '  \\n'", "printf '\\377'"] {
+        let fixture = Fixture::new();
         let path = fixture.executable(body);
-        assert!(matches!(
-            TartClient::from_executable(path).unwrap().version(),
-            Err(Error::InvalidVersionOutput)
-        ));
+        let result = TartClient::from_executable(path).unwrap().version();
+        assert!(
+            matches!(result, Err(Error::InvalidVersionOutput)),
+            "unexpected result for {body}: {result:?}"
+        );
     }
 }
 
@@ -113,4 +114,64 @@ fn reports_spawn_failure() {
     let client = TartClient::from_executable(&path).unwrap();
     fs::remove_file(path).unwrap();
     assert!(matches!(client.version(), Err(Error::Io(_))));
+}
+
+#[test]
+fn lists_local_inventory() {
+    let fixture = Fixture::new();
+    let path = fixture.executable(r#"test "$*" = 'list --source local --format json' || exit 9
+printf '%s' '[{"Name":"dev","Source":"local","Running":true,"State":"running","Disk":null},{"Name":"base","Source":"local","Running":false,"State":"stopped","Size":12}]'"#);
+    let vms = TartClient::from_executable(path).unwrap().list().unwrap();
+    assert_eq!(vms.len(), 2);
+    assert_eq!(vms[0].name, "dev");
+    assert!(vms[0].running);
+    assert_eq!(vms[1].state, "stopped");
+}
+
+#[test]
+fn inspects_vm_with_spaces() {
+    let fixture = Fixture::new();
+    let path = fixture.executable(r#"test "$#" = 4 && test "$1" = get && test "$2" = 'my vm' && test "$3" = --format && test "$4" = json || exit 9
+printf '%s' '{"OS":"darwin","CPU":6,"Memory":8192,"Display":"1920x1080","MACAddress":"00:11:22:33:44:55","Running":false,"State":"suspended","Size":"12.345"}'"#);
+    let client = TartClient::from_executable(path).unwrap();
+    let vm = client.inspect("my vm").unwrap();
+    assert_eq!(vm.cpu, 6);
+    assert_eq!(vm.memory_mib, 8192);
+    assert_eq!(vm.state, "suspended");
+    assert!(matches!(
+        client.inspect("--help"),
+        Err(Error::InvalidVmName)
+    ));
+    assert!(matches!(
+        client.inspect("../other"),
+        Err(Error::InvalidVmName)
+    ));
+}
+
+#[test]
+fn inventory_errors_are_not_empty_inventory() {
+    for body in ["printf 'not json'", "printf '[{}]'"] {
+        let fixture = Fixture::new();
+        let path = fixture.executable(body);
+        let result = TartClient::from_executable(path).unwrap().list();
+        assert!(
+            matches!(result, Err(Error::InvalidInventory(_))),
+            "unexpected result for {body}: {result:?}"
+        );
+    }
+    let fixture = Fixture::new();
+    let path = fixture.executable("printf '[]'");
+    assert!(
+        TartClient::from_executable(path)
+            .unwrap()
+            .list()
+            .unwrap()
+            .is_empty()
+    );
+    let fixture = Fixture::new();
+    let path = fixture.executable("exit 4");
+    assert!(matches!(
+        TartClient::from_executable(path).unwrap().list(),
+        Err(Error::CommandFailed { .. })
+    ));
 }

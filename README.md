@@ -35,3 +35,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 Use `TartClient::from_executable` for explicit paths (including GUI launches with limited PATH). Without a home override, Tart inherits the process environment. Version queries are synchronous and return trimmed UTF-8 output; no version compatibility guarantee or timeout is implemented yet. Real Tart validation is pending.
+
+## TD2 inventory
+
+`client.list()` returns local VM summaries; `client.inspect(name)` returns CPU, memory in MiB, display, MAC, OS and observed state. State is preserved as text, including future values. Unknown JSON fields are ignored; required fields and malformed JSON produce errors. Disk fields are intentionally deferred because Tart versions differ in their representation. Inventory is a point-in-time observation, not ownership evidence. Commands remain synchronous without deadlines.
+
+Schema references: [List.swift](https://github.com/openai/tart/blob/main/Sources/tart/Commands/List.swift), [Get.swift](https://github.com/openai/tart/blob/main/Sources/tart/Commands/Get.swift). Real macOS verification pending.
