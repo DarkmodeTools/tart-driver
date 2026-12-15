@@ -1,0 +1,10 @@
+[package]
+name = "tart-driver"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "0BSD"
+description = "A typed interface to the Tart CLI"
+repository = "https://github.com/DarkmodeTools/tart-driver"
+
+[dependencies]
