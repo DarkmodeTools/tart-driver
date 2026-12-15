@@ -2,7 +2,7 @@
 use std::{
     env, fmt, fs, io,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -16,6 +16,7 @@ pub enum Error {
     InvalidInventory(serde_json::Error),
     InvalidVmName,
     InvalidResources,
+    InvalidRunOptions,
     TimedOut,
 }
 
@@ -31,6 +32,7 @@ impl fmt::Display for Error {
             Self::InvalidInventory(error) => write!(f, "Invalid Tart inventory: {error}"),
             Self::InvalidVmName => write!(f, "Invalid VM name"),
             Self::InvalidResources => write!(f, "Invalid VM resource configuration"),
+            Self::InvalidRunOptions => write!(f, "Invalid VM run options"),
             Self::TimedOut => write!(f, "Tart command timed out; VM state may have changed"),
             Self::InvalidVersionOutput => {
                 write!(f, "Tart returned empty or invalid UTF-8 version output")
@@ -152,6 +154,55 @@ impl TartClient {
         let cpu = resources.cpu.to_string();
         let memory = resources.memory_mib.to_string();
         self.mutate(&["set", name, "--cpu", &cpu, "--memory", &memory], timeout)
+    }
+
+    /// Spawn Tart; success does not imply guest readiness.
+    pub fn run(&self, name: &str, options: &RunOptions) -> Result<RunProcess, Error> {
+        validate_name(name)?;
+        let mut command = Command::new(&self.executable);
+        command.args(["run", name]);
+        if options.headless {
+            command.arg("--no-graphics");
+        }
+        match &options.network {
+            Network::Shared => {}
+            Network::Bridged(interface) => {
+                if interface.trim().is_empty() || interface == "list" || interface.chars().any(char::is_control) {
+                    return Err(Error::InvalidRunOptions);
+                }
+                command.arg(format!("--net-bridged={interface}"));
+            }
+        }
+        if let Some(home) = &self.home {
+            command.env("TART_HOME", home);
+        }
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let child = command.spawn().map_err(Error::Io)?;
+        Ok(RunProcess { child: Some(child) })
+    }
+
+    /// Stop a named VM, including one started outside this client.
+    /// Tart may force termination after graceful_seconds.
+    pub fn stop(&self, name: &str, graceful_seconds: u32, timeout: Duration) -> Result<(), Error> {
+        validate_name(name)?;
+        if timeout <= Duration::from_secs(u64::from(graceful_seconds)) {
+            return Err(Error::InvalidRunOptions);
+        }
+        self.mutate(&["stop", name, "--timeout", &graceful_seconds.to_string()], timeout)
+    }
+
+    /// Set display dimensions before starting a VM.
+    pub fn configure_display(&self, name: &str, width: u32, height: u32, timeout: Duration) -> Result<(), Error> {
+        validate_name(name)?;
+        if width == 0 || height == 0 {
+            return Err(Error::InvalidRunOptions);
+        }
+        self.mutate(&["set", name, "--display", &format!("{width}x{height}")], timeout)
     }
 
     // Mutation output is discarded to avoid pipe backpressure or inherited
@@ -276,4 +327,62 @@ fn validate_name(name: &str) -> Result<(), Error> {
         return Err(Error::InvalidVmName);
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Network {
+    #[default]
+    Shared,
+    Bridged(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunOptions {
+    pub headless: bool,
+    pub network: Network,
+}
+
+/// Owns a child handle, not authorization to mutate a VM.
+/// Dropping it never sends a termination signal.
+#[derive(Debug)]
+pub struct RunProcess {
+    child: Option<Child>,
+}
+
+impl RunProcess {
+    pub fn id(&self) -> u32 {
+        self.child.as_ref().expect("live handle").id()
+    }
+
+    pub fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {
+        self.child.as_mut().expect("live handle").try_wait().map_err(Error::Io)
+    }
+
+    /// Wait without killing the VM when the deadline expires.
+    pub fn wait_timeout(&mut self, timeout: Duration) -> Result<ExitStatus, Error> {
+        let started = Instant::now();
+        loop {
+            if let Some(status) = self.try_wait()? {
+                return Ok(status);
+            }
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return Err(Error::TimedOut);
+            }
+            std::thread::sleep(remaining.min(Duration::from_millis(10)));
+        }
+    }
+}
+
+impl Drop for RunProcess {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            if !matches!(child.try_wait(), Ok(Some(_))) {
+                // Reap eventually without blocking the caller or stopping the VM.
+                let _ = std::thread::Builder::new().name("tart-reaper".into()).spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+        }
+    }
 }
