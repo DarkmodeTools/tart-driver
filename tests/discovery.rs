@@ -183,8 +183,14 @@ fn clone_uses_local_names_and_disables_pruning() {
     let client = TartClient::from_executable(path).unwrap();
     let timeout = std::time::Duration::from_secs(5);
     client.clone_local("golden vm", "worker", timeout).unwrap();
-    assert!(matches!(client.clone_local("golden vm", "golden vm", timeout), Err(Error::InvalidVmName)));
-    assert!(matches!(client.clone_local("registry/image:latest", "worker", timeout), Err(Error::InvalidVmName)));
+    assert!(matches!(
+        client.clone_local("golden vm", "golden vm", timeout),
+        Err(Error::InvalidVmName)
+    ));
+    assert!(matches!(
+        client.clone_local("registry/image:latest", "worker", timeout),
+        Err(Error::InvalidVmName)
+    ));
 }
 
 #[test]
@@ -193,8 +199,27 @@ fn configures_resources_and_rejects_zero() {
     let path = fixture.executable(r#"test "$#" = 6 && test "$1" = set && test "$2" = worker && test "$3" = --cpu && test "$4" = 4 && test "$5" = --memory && test "$6" = 8192"#);
     let client = TartClient::from_executable(path).unwrap();
     let timeout = std::time::Duration::from_secs(5);
-    client.configure_resources("worker", tart_driver::VmResources { cpu: 4, memory_mib: 8192 }, timeout).unwrap();
-    assert!(matches!(client.configure_resources("worker", tart_driver::VmResources { cpu: 0, memory_mib: 8192 }, timeout), Err(Error::InvalidResources)));
+    client
+        .configure_resources(
+            "worker",
+            tart_driver::VmResources {
+                cpu: 4,
+                memory_mib: 8192,
+            },
+            timeout,
+        )
+        .unwrap();
+    assert!(matches!(
+        client.configure_resources(
+            "worker",
+            tart_driver::VmResources {
+                cpu: 0,
+                memory_mib: 8192
+            },
+            timeout
+        ),
+        Err(Error::InvalidResources)
+    ));
 }
 
 #[test]
@@ -203,7 +228,10 @@ fn mutation_times_out_and_reports_failed_exit() {
     let path = fixture.executable("exec sleep 30");
     let client = TartClient::from_executable(path).unwrap();
     let started = std::time::Instant::now();
-    assert!(matches!(client.clone_local("base", "worker", std::time::Duration::from_millis(100)), Err(Error::TimedOut)));
+    assert!(matches!(
+        client.clone_local("base", "worker", std::time::Duration::from_millis(100)),
+        Err(Error::TimedOut)
+    ));
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     let fixture = Fixture::new();
     let path = fixture.executable("exit 7");

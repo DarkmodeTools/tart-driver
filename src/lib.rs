@@ -121,7 +121,12 @@ impl TartClient {
     }
 
     /// Clone a local VM without requesting overwrite or automatic pruning.
-    pub fn clone_local(&self, source: &str, destination: &str, timeout: Duration) -> Result<(), Error> {
+    pub fn clone_local(
+        &self,
+        source: &str,
+        destination: &str,
+        timeout: Duration,
+    ) -> Result<(), Error> {
         validate_name(source)?;
         validate_name(destination)?;
         if source == destination || source.contains(':') || destination.contains(':') {
@@ -131,9 +136,17 @@ impl TartClient {
     }
 
     /// Set CPU count and memory in MiB. Caller must authorize the target.
-    pub fn configure_resources(&self, name: &str, resources: VmResources, timeout: Duration) -> Result<(), Error> {
+    pub fn configure_resources(
+        &self,
+        name: &str,
+        resources: VmResources,
+        timeout: Duration,
+    ) -> Result<(), Error> {
         validate_name(name)?;
-        if resources.cpu == 0 || resources.memory_mib == 0 || resources.memory_mib > u64::MAX / (1024 * 1024) {
+        if resources.cpu == 0
+            || resources.memory_mib == 0
+            || resources.memory_mib > u64::MAX / (1024 * 1024)
+        {
             return Err(Error::InvalidResources);
         }
         let cpu = resources.cpu.to_string();
@@ -149,8 +162,12 @@ impl TartClient {
         }
         let started = Instant::now();
         let mut command = Command::new(&self.executable);
-        command.args(args).env("TART_NO_AUTO_PRUNE", "1")
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+            .args(args)
+            .env("TART_NO_AUTO_PRUNE", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         if let Some(home) = &self.home {
             command.env("TART_HOME", home);
         }
@@ -158,7 +175,12 @@ impl TartClient {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) if status.success() => return Ok(()),
-                Ok(Some(status)) => return Err(Error::CommandFailed { status, stderr: String::new() }),
+                Ok(Some(status)) => {
+                    return Err(Error::CommandFailed {
+                        status,
+                        stderr: String::new(),
+                    });
+                }
                 Ok(None) => {}
                 Err(error) => {
                     let _ = child.kill();
