@@ -318,3 +318,90 @@ fn stop_and_display_use_verified_flags() {
         Err(Error::InvalidRunOptions)
     ));
 }
+
+#[test]
+fn ip_resolves_typed_address_and_flags() {
+    let fixture = Fixture::new();
+    let path = fixture.executable(
+        r#"test "$*" = 'ip worker --resolver arp --wait 1' && printf '192.168.1.42\n'"#,
+    );
+    let client = TartClient::from_executable(path).unwrap();
+    assert_eq!(
+        client
+            .ip(
+                "worker",
+                tart_driver::IpResolver::Arp,
+                1,
+                std::time::Duration::from_secs(5)
+            )
+            .unwrap(),
+        std::net::Ipv4Addr::new(192, 168, 1, 42)
+    );
+}
+
+#[test]
+fn ip_rejects_invalid_output_and_times_out() {
+    let fixture = Fixture::new();
+    let path = fixture.executable("printf invalid");
+    let client = TartClient::from_executable(path).unwrap();
+    assert!(matches!(
+        client.ip(
+            "worker",
+            Default::default(),
+            0,
+            std::time::Duration::from_secs(5)
+        ),
+        Err(Error::InvalidIpOutput)
+    ));
+    let fixture = Fixture::new();
+    let path = fixture.executable("exec sleep 30");
+    let client = TartClient::from_executable(path).unwrap();
+    assert!(matches!(
+        client.ip(
+            "worker",
+            Default::default(),
+            0,
+            std::time::Duration::from_millis(100)
+        ),
+        Err(Error::TimedOut)
+    ));
+}
+
+#[test]
+fn deletion_requires_confirmed_absence() {
+    let fixture = Fixture::new();
+    let path = fixture.executable(
+        r#"case "$*" in
+        'delete worker') exit 0 ;;
+        'list --source local --format json') printf '[]' ;;
+        *) exit 9 ;;
+    esac"#,
+    );
+    let client = TartClient::from_executable(path).unwrap();
+    let timeout = std::time::Duration::from_secs(5);
+    client.delete_local("worker", timeout).unwrap();
+    assert!(matches!(
+        client.delete_local("remote:tag", timeout),
+        Err(Error::InvalidVmName)
+    ));
+    let fixture = Fixture::new();
+    let path = fixture.executable(
+        r#"case "$1" in
+        delete) exit 0 ;;
+        list) printf '[{"Name":"worker","Source":"local","Running":false,"State":"stopped"}]' ;;
+        *) exit 9 ;;
+    esac"#,
+    );
+    let client = TartClient::from_executable(path).unwrap();
+    assert!(matches!(
+        client.delete_local("worker", timeout),
+        Err(Error::VmStillPresent)
+    ));
+    let fixture = Fixture::new();
+    let path = fixture.executable("test \"$1\" = delete");
+    let client = TartClient::from_executable(path).unwrap();
+    assert!(matches!(
+        client.delete_local("worker", timeout),
+        Err(Error::CommandFailed { .. })
+    ));
+}

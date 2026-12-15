@@ -1,6 +1,8 @@
 //! Direct Tart CLI mechanisms, independent of orchestration policy.
 use std::{
     env, fmt, fs, io,
+    io::Read,
+    net::Ipv4Addr,
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
@@ -17,6 +19,9 @@ pub enum Error {
     InvalidVmName,
     InvalidResources,
     InvalidRunOptions,
+    InvalidIpOutput,
+    VmStillPresent,
+    OutputTooLarge,
     TimedOut,
 }
 
@@ -33,6 +38,9 @@ impl fmt::Display for Error {
             Self::InvalidVmName => write!(f, "Invalid VM name"),
             Self::InvalidResources => write!(f, "Invalid VM resource configuration"),
             Self::InvalidRunOptions => write!(f, "Invalid VM run options"),
+            Self::InvalidIpOutput => write!(f, "Invalid Tart IPv4 output"),
+            Self::VmStillPresent => write!(f, "VM remains in local inventory"),
+            Self::OutputTooLarge => write!(f, "Tart output exceeds capture limit"),
             Self::TimedOut => write!(f, "Tart command timed out; VM state may have changed"),
             Self::InvalidVersionOutput => {
                 write!(f, "Tart returned empty or invalid UTF-8 version output")
@@ -223,6 +231,117 @@ impl TartClient {
         )
     }
 
+    /// Resolve an IPv4 address. A lease does not prove guest readiness.
+    pub fn ip(
+        &self,
+        name: &str,
+        resolver: IpResolver,
+        wait_seconds: u16,
+        timeout: Duration,
+    ) -> Result<Ipv4Addr, Error> {
+        validate_local_name(name)?;
+        let resolver = match resolver {
+            IpResolver::Dhcp => "dhcp",
+            IpResolver::Arp => "arp",
+            IpResolver::Agent => "agent",
+        };
+        if timeout <= Duration::from_secs(u64::from(wait_seconds)) {
+            return Err(Error::TimedOut);
+        }
+        let output = self.bounded_output(
+            &[
+                "ip",
+                name,
+                "--resolver",
+                resolver,
+                "--wait",
+                &wait_seconds.to_string(),
+            ],
+            timeout,
+        )?;
+        std::str::from_utf8(&output)
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .ok_or(Error::InvalidIpOutput)
+    }
+
+    /// Delete exactly one authorized local VM and verify its absence.
+    /// Caller must ensure ownership and prevent concurrent replacement.
+    pub fn delete_local(&self, name: &str, timeout: Duration) -> Result<(), Error> {
+        validate_local_name(name)?;
+        let started = Instant::now();
+        self.mutate(&["delete", name], timeout)?;
+        let remaining = timeout.saturating_sub(started.elapsed());
+        let output = self.bounded_output(
+            &["list", "--source", "local", "--format", "json"],
+            remaining,
+        )?;
+        let inventory: Vec<VmSummary> =
+            serde_json::from_slice(&output).map_err(Error::InvalidInventory)?;
+        if inventory.iter().any(|vm| vm.name == name) {
+            return Err(Error::VmStillPresent);
+        }
+        Ok(())
+    }
+
+    // Drain stdout on a separate thread; never wait for inherited pipe
+    // descriptors beyond the caller's deadline.
+    fn bounded_output(&self, args: &[&str], timeout: Duration) -> Result<Vec<u8>, Error> {
+        if timeout.is_zero() {
+            return Err(Error::TimedOut);
+        }
+        let started = Instant::now();
+        let mut command = Command::new(&self.executable);
+        command
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if let Some(home) = &self.home {
+            command.env("TART_HOME", home);
+        }
+        let mut child = command.spawn().map_err(Error::Io)?;
+        let stdout = child.stdout.take().expect("piped stdout");
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        let reader = std::thread::Builder::new().spawn(move || {
+            let mut bytes = Vec::new();
+            let result = stdout
+                .take(8 * 1024 * 1024 + 1)
+                .read_to_end(&mut bytes)
+                .map(|_| bytes);
+            let _ = sender.send(result);
+        });
+        if let Err(error) = reader {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Error::Io(error));
+        }
+        let mut process = RunProcess { child: Some(child) };
+        let status = match process.wait_timeout(timeout.saturating_sub(started.elapsed())) {
+            Ok(status) => status,
+            Err(error) => {
+                if let Some(child) = process.child.as_mut() {
+                    let _ = child.kill();
+                }
+                return Err(error);
+            }
+        };
+        if !status.success() {
+            return Err(Error::CommandFailed {
+                status,
+                stderr: String::new(),
+            });
+        }
+        let bytes = receiver
+            .recv_timeout(timeout.saturating_sub(started.elapsed()))
+            .map_err(|_| Error::TimedOut)?
+            .map_err(Error::Io)?;
+        if bytes.len() > 8 * 1024 * 1024 {
+            return Err(Error::OutputTooLarge);
+        }
+        Ok(bytes)
+    }
+
     // Mutation output is discarded to avoid pipe backpressure or inherited
     // descriptors preventing a bounded wait. Exit status remains available.
     fn mutate(&self, args: &[&str], timeout: Duration) -> Result<(), Error> {
@@ -409,4 +528,20 @@ impl Drop for RunProcess {
                 });
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum IpResolver {
+    #[default]
+    Dhcp,
+    Arp,
+    Agent,
+}
+
+fn validate_local_name(name: &str) -> Result<(), Error> {
+    validate_name(name)?;
+    if name.contains(':') {
+        return Err(Error::InvalidVmName);
+    }
+    Ok(())
 }
