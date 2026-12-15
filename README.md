@@ -41,3 +41,7 @@ Use `TartClient::from_executable` for explicit paths (including GUI launches wit
 `client.list()` returns local VM summaries; `client.inspect(name)` returns CPU, memory in MiB, display, MAC, OS and observed state. State is preserved as text, including future values. Unknown JSON fields are ignored; required fields and malformed JSON produce errors. Disk fields are intentionally deferred because Tart versions differ in their representation. Inventory is a point-in-time observation, not ownership evidence. Commands remain synchronous without deadlines.
 
 Schema references: [List.swift](https://github.com/openai/tart/blob/main/Sources/tart/Commands/List.swift), [Get.swift](https://github.com/openai/tart/blob/main/Sources/tart/Commands/Get.swift). Real macOS verification pending.
+
+## TD3 provisioning
+
+`clone_local(source, destination, timeout)` accepts local names only and never requests overwrite. `configure_resources(name, VmResources { cpu, memory_mib }, timeout)` sets both resources. Caller must authorize targets and ensure appropriate VM state. Mutation commands set TART_NO_AUTO_PRUNE=1, discard stdout/stderr, and report exit status or timeout. Timeout kills and reaps the direct child, not its descendants; partial changes may remain and callers must reconcile before retrying. Read-only queries remain unbounded. No real Tart validation yet. Flags checked against upstream Clone.swift and Set.swift on main; installed version compatibility remains pending.
