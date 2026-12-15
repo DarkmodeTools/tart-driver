@@ -137,8 +137,14 @@ printf '%s' '{"OS":"darwin","CPU":6,"Memory":8192,"Display":"1920x1080","MACAddr
     assert_eq!(vm.cpu, 6);
     assert_eq!(vm.memory_mib, 8192);
     assert_eq!(vm.state, "suspended");
-    assert!(matches!(client.inspect("--help"), Err(Error::InvalidVmName)));
-    assert!(matches!(client.inspect("../other"), Err(Error::InvalidVmName)));
+    assert!(matches!(
+        client.inspect("--help"),
+        Err(Error::InvalidVmName)
+    ));
+    assert!(matches!(
+        client.inspect("../other"),
+        Err(Error::InvalidVmName)
+    ));
 }
 
 #[test]
@@ -146,10 +152,22 @@ fn inventory_errors_are_not_empty_inventory() {
     let fixture = Fixture::new();
     for body in ["printf 'not json'", "printf '[{}]'"] {
         let path = fixture.executable(body);
-        assert!(matches!(TartClient::from_executable(path).unwrap().list(), Err(Error::InvalidInventory(_))));
+        assert!(matches!(
+            TartClient::from_executable(path).unwrap().list(),
+            Err(Error::InvalidInventory(_))
+        ));
     }
     let path = fixture.executable("printf '[]'");
-    assert!(TartClient::from_executable(path).unwrap().list().unwrap().is_empty());
+    assert!(
+        TartClient::from_executable(path)
+            .unwrap()
+            .list()
+            .unwrap()
+            .is_empty()
+    );
     let path = fixture.executable("exit 4");
-    assert!(matches!(TartClient::from_executable(path).unwrap().list(), Err(Error::CommandFailed { .. })));
+    assert!(matches!(
+        TartClient::from_executable(path).unwrap().list(),
+        Err(Error::CommandFailed { .. })
+    ));
 }

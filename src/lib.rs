@@ -110,7 +110,14 @@ impl TartClient {
 
     /// Inspect a local VM without changing its configuration.
     pub fn inspect(&self, name: &str) -> Result<VmDetails, Error> {
-        if name.is_empty() || name.starts_with('-') || name.contains('/') || name.contains('\\') || name == "." || name == ".." || name.chars().any(char::is_control) {
+        if name.is_empty()
+            || name.starts_with('-')
+            || name.contains('/')
+            || name.contains('\\')
+            || name == "."
+            || name == ".."
+            || name.chars().any(char::is_control)
+        {
             return Err(Error::InvalidVmName);
         }
         let output = self.output(&["get", name, "--format", "json"])?;
@@ -132,7 +139,6 @@ impl TartClient {
         }
         Ok(output.stdout)
     }
-
 }
 
 fn executable_file(path: &Path) -> bool {
