@@ -1,8 +1,8 @@
 //! Direct Tart CLI mechanisms, independent of orchestration policy.
 use std::{
     env, fmt, fs, io,
-    net::Ipv4Addr,
     io::Read,
+    net::Ipv4Addr,
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
@@ -232,7 +232,13 @@ impl TartClient {
     }
 
     /// Resolve an IPv4 address. A lease does not prove guest readiness.
-    pub fn ip(&self, name: &str, resolver: IpResolver, wait_seconds: u16, timeout: Duration) -> Result<Ipv4Addr, Error> {
+    pub fn ip(
+        &self,
+        name: &str,
+        resolver: IpResolver,
+        wait_seconds: u16,
+        timeout: Duration,
+    ) -> Result<Ipv4Addr, Error> {
         validate_local_name(name)?;
         let resolver = match resolver {
             IpResolver::Dhcp => "dhcp",
@@ -242,8 +248,21 @@ impl TartClient {
         if timeout <= Duration::from_secs(u64::from(wait_seconds)) {
             return Err(Error::TimedOut);
         }
-        let output = self.bounded_output(&["ip", name, "--resolver", resolver, "--wait", &wait_seconds.to_string()], timeout)?;
-        std::str::from_utf8(&output).ok().and_then(|value| value.trim().parse().ok()).ok_or(Error::InvalidIpOutput)
+        let output = self.bounded_output(
+            &[
+                "ip",
+                name,
+                "--resolver",
+                resolver,
+                "--wait",
+                &wait_seconds.to_string(),
+            ],
+            timeout,
+        )?;
+        std::str::from_utf8(&output)
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .ok_or(Error::InvalidIpOutput)
     }
 
     /// Delete exactly one authorized local VM and verify its absence.
@@ -253,8 +272,12 @@ impl TartClient {
         let started = Instant::now();
         self.mutate(&["delete", name], timeout)?;
         let remaining = timeout.saturating_sub(started.elapsed());
-        let output = self.bounded_output(&["list", "--source", "local", "--format", "json"], remaining)?;
-        let inventory: Vec<VmSummary> = serde_json::from_slice(&output).map_err(Error::InvalidInventory)?;
+        let output = self.bounded_output(
+            &["list", "--source", "local", "--format", "json"],
+            remaining,
+        )?;
+        let inventory: Vec<VmSummary> =
+            serde_json::from_slice(&output).map_err(Error::InvalidInventory)?;
         if inventory.iter().any(|vm| vm.name == name) {
             return Err(Error::VmStillPresent);
         }
@@ -269,7 +292,11 @@ impl TartClient {
         }
         let started = Instant::now();
         let mut command = Command::new(&self.executable);
-        command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        command
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         if let Some(home) = &self.home {
             command.env("TART_HOME", home);
         }
@@ -278,7 +305,10 @@ impl TartClient {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         let reader = std::thread::Builder::new().spawn(move || {
             let mut bytes = Vec::new();
-            let result = stdout.take(8 * 1024 * 1024 + 1).read_to_end(&mut bytes).map(|_| bytes);
+            let result = stdout
+                .take(8 * 1024 * 1024 + 1)
+                .read_to_end(&mut bytes)
+                .map(|_| bytes);
             let _ = sender.send(result);
         });
         if let Err(error) = reader {
@@ -297,9 +327,15 @@ impl TartClient {
             }
         };
         if !status.success() {
-            return Err(Error::CommandFailed { status, stderr: String::new() });
+            return Err(Error::CommandFailed {
+                status,
+                stderr: String::new(),
+            });
         }
-        let bytes = receiver.recv_timeout(timeout.saturating_sub(started.elapsed())).map_err(|_| Error::TimedOut)?.map_err(Error::Io)?;
+        let bytes = receiver
+            .recv_timeout(timeout.saturating_sub(started.elapsed()))
+            .map_err(|_| Error::TimedOut)?
+            .map_err(Error::Io)?;
         if bytes.len() > 8 * 1024 * 1024 {
             return Err(Error::OutputTooLarge);
         }
