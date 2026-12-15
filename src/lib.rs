@@ -398,15 +398,15 @@ impl RunProcess {
 
 impl Drop for RunProcess {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            if !matches!(child.try_wait(), Ok(Some(_))) {
-                // Reap eventually without blocking the caller or stopping the VM.
-                let _ = std::thread::Builder::new()
-                    .name("tart-reaper".into())
-                    .spawn(move || {
-                        let _ = child.wait();
-                    });
-            }
+        if let Some(mut child) = self.child.take()
+            && !matches!(child.try_wait(), Ok(Some(_)))
+        {
+            // Reap eventually without blocking the caller or stopping the VM.
+            let _ = std::thread::Builder::new()
+                .name("tart-reaper".into())
+                .spawn(move || {
+                    let _ = child.wait();
+                });
         }
     }
 }
