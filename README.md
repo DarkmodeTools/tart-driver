@@ -2,7 +2,7 @@
 
 A small Rust library providing a typed interface to the Tart CLI. Mechanisms, not orchestration policy.
 
-**Status:** Planning / pre-implementation.
+**Status:** TD1 discovery and version query; acceptance pending.
 
 ## Scope
 
@@ -21,3 +21,17 @@ Prefer simple solutions and standard libraries. Run `cargo fmt --all` and `cargo
 ## Engineering standards
 
 This repository follows the [DarkmodeTools engineering standards](https://github.com/DarkmodeTools/engineering-standards). The local [AGENTS.md](AGENTS.md) combines the common rules and applicable language-specific instructions. Testing is part of the definition of done.
+
+## Usage (TD1)
+
+```rust
+use tart_driver::TartClient;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = TartClient::discover()?.with_home("/path/to/tart");
+    println!("{}", client.version()?);
+    Ok(())
+}
+```
+
+Use `TartClient::from_executable` for explicit paths (including GUI launches with limited PATH). Without a home override, Tart inherits the process environment. Version queries are synchronous and return trimmed UTF-8 output; no version compatibility guarantee or timeout is implemented yet. Real Tart validation is pending.
