@@ -494,7 +494,9 @@ fn local_identity_rejects_missing_and_symlinked_layouts() {
     let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let home = fs::canonicalize(&fixture.0).unwrap();
-    let client = TartClient::from_executable(fixture.executable("exit 99")).unwrap().with_home(&home);
+    let client = TartClient::from_executable(fixture.executable("exit 99"))
+        .unwrap()
+        .with_home(&home);
     let vm = home.join("vms/worker");
     fs::create_dir_all(&vm).unwrap();
     assert!(client.local_directory_identity("worker").is_err());

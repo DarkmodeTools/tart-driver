@@ -162,7 +162,11 @@ impl TartClient {
     pub fn local_directory_identity(&self, name: &str) -> Result<LocalDirectoryIdentity, Error> {
         use std::os::unix::fs::MetadataExt;
         validate_local_name(name)?;
-        let home = self.home.as_ref().filter(|path| path.is_absolute()).ok_or(Error::InvalidVmDirectory)?;
+        let home = self
+            .home
+            .as_ref()
+            .filter(|path| path.is_absolute())
+            .ok_or(Error::InvalidVmDirectory)?;
         let directory = home.join("vms").join(name);
         if fs::canonicalize(&directory).map_err(Error::Io)? != directory {
             return Err(Error::InvalidVmDirectory);
@@ -184,11 +188,18 @@ impl TartClient {
         }
         let created = metadata.created().map_err(Error::Io)?;
         let after = fs::symlink_metadata(&directory).map_err(Error::Io)?;
-        if !after.is_dir() || after.dev() != metadata.dev() || after.ino() != metadata.ino()
-            || after.created().map_err(Error::Io)? != created {
+        if !after.is_dir()
+            || after.dev() != metadata.dev()
+            || after.ino() != metadata.ino()
+            || after.created().map_err(Error::Io)? != created
+        {
             return Err(Error::InvalidVmDirectory);
         }
-        Ok(LocalDirectoryIdentity { device: metadata.dev(), inode: metadata.ino(), created })
+        Ok(LocalDirectoryIdentity {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            created,
+        })
     }
 
     /// Clone a local VM without requesting overwrite or automatic pruning.
