@@ -12,6 +12,8 @@ pub enum Error {
     Io(io::Error),
     CommandFailed { status: ExitStatus, stderr: String },
     InvalidVersionOutput,
+    InvalidInventory(serde_json::Error),
+    InvalidVmName,
 }
 
 impl fmt::Display for Error {
@@ -23,6 +25,8 @@ impl fmt::Display for Error {
             }
             Self::Io(error) => write!(f, "Tart I/O error: {error}"),
             Self::CommandFailed { status, .. } => write!(f, "Tart command failed: {status}"),
+            Self::InvalidInventory(error) => write!(f, "Invalid Tart inventory: {error}"),
+            Self::InvalidVmName => write!(f, "Invalid VM name"),
             Self::InvalidVersionOutput => {
                 write!(f, "Tart returned empty or invalid UTF-8 version output")
             }
@@ -34,6 +38,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
+            Self::InvalidInventory(error) => Some(error),
             _ => None,
         }
     }
@@ -88,8 +93,33 @@ impl TartClient {
 
     /// Return trimmed version text without assuming a semantic version format.
     pub fn version(&self) -> Result<String, Error> {
+        let output = self.output(&["--version"])?;
+        let version = String::from_utf8(output).map_err(|_| Error::InvalidVersionOutput)?;
+        let version = version.trim();
+        if version.is_empty() {
+            return Err(Error::InvalidVersionOutput);
+        }
+        Ok(version.to_owned())
+    }
+
+    /// List local VMs, excluding cached OCI images.
+    pub fn list(&self) -> Result<Vec<VmSummary>, Error> {
+        let output = self.output(&["list", "--source", "local", "--format", "json"])?;
+        serde_json::from_slice(&output).map_err(Error::InvalidInventory)
+    }
+
+    /// Inspect a local VM without changing its configuration.
+    pub fn inspect(&self, name: &str) -> Result<VmDetails, Error> {
+        if name.is_empty() || name.starts_with('-') || name.contains('/') || name.contains('\\') || name == "." || name == ".." || name.chars().any(char::is_control) {
+            return Err(Error::InvalidVmName);
+        }
+        let output = self.output(&["get", name, "--format", "json"])?;
+        serde_json::from_slice(&output).map_err(Error::InvalidInventory)
+    }
+
+    fn output(&self, args: &[&str]) -> Result<Vec<u8>, Error> {
         let mut command = Command::new(&self.executable);
-        command.arg("--version");
+        command.args(args);
         if let Some(home) = &self.home {
             command.env("TART_HOME", home);
         }
@@ -100,13 +130,9 @@ impl TartClient {
                 stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
             });
         }
-        let version = String::from_utf8(output.stdout).map_err(|_| Error::InvalidVersionOutput)?;
-        let version = version.trim();
-        if version.is_empty() {
-            return Err(Error::InvalidVersionOutput);
-        }
-        Ok(version.to_owned())
+        Ok(output.stdout)
     }
+
 }
 
 fn executable_file(path: &Path) -> bool {
@@ -125,4 +151,29 @@ fn executable_file(path: &Path) -> bool {
     {
         true
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct VmSummary {
+    pub name: String,
+    pub source: String,
+    pub running: bool,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct VmDetails {
+    #[serde(rename = "OS")]
+    pub os: String,
+    #[serde(rename = "CPU")]
+    pub cpu: u32,
+    #[serde(rename = "Memory")]
+    pub memory_mib: u64,
+    pub display: String,
+    #[serde(rename = "MACAddress")]
+    pub mac_address: String,
+    pub running: bool,
+    pub state: String,
 }
