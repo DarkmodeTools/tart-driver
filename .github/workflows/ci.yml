@@ -17,7 +17,7 @@ jobs:
     outputs:
       changed: ${{ steps.patch.outputs.changed }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -29,9 +29,14 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all
       - run: cargo fmt --all -- --check
-      - name: Produce formatting patch
+      - name: Resolve Cargo lockfile without deliberate upgrades
+        run: |
+          cargo metadata --format-version 1 > /dev/null
+          cargo metadata --locked --format-version 1 > /dev/null
+      - name: Produce maintenance patch
         id: patch
         run: |
+          git add -N -- Cargo.lock
           git diff --binary > "$RUNNER_TEMP/format.patch"
           if git diff --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
@@ -58,7 +63,7 @@ jobs:
         with:
           name: formatting-patch
           path: ${{ runner.temp }}/format-patch
-      - name: Validate and commit source-only changes
+      - name: Validate and commit maintenance changes
         run: |
           set -eu
           git apply --index "$RUNNER_TEMP/format-patch/format.patch"
@@ -69,13 +74,18 @@ jobs:
           entries.pop()
           assert entries and len(entries) % 2 == 0
           for status, path in zip(entries[::2], entries[1::2]):
+              if path == b"Cargo.lock":
+                  assert status in (b"M", b"A"), (status, path)
+                  mode = subprocess.check_output(["git", "ls-files", "-s", "--", "Cargo.lock"]).split()[0]
+                  assert mode == b"100644", mode
+                  continue
               assert status == b"M", (status, path)
               assert re.fullmatch(rb"(src|tests|examples|benches)/[^\n]+\.rs", path), path
           PY
           git diff --cached --check
           git config user.name "tart-driver-format[bot]"
           git config user.email "tart-driver-format[bot]@users.noreply.github.com"
-          git -c core.hooksPath=/dev/null commit -m "style: apply automated formatting"
+          git -c core.hooksPath=/dev/null commit -m "chore: apply Rust maintenance"
       - name: Push correction without force
         env:
           TARGET_BRANCH: ${{ github.head_ref }}
