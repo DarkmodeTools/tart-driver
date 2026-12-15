@@ -17,3 +17,7 @@ Prefer simple solutions and standard libraries. Run `cargo fmt --all` and `cargo
 ## License
 
 [Zero-Clause BSD (0BSD)](LICENSE).
+
+## Engineering standards
+
+This repository follows the [DarkmodeTools engineering standards](https://github.com/DarkmodeTools/engineering-standards). The local [AGENTS.md](AGENTS.md) combines the common rules and applicable language-specific instructions. Testing is part of the definition of done.
