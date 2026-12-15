@@ -3,9 +3,12 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{Mutex, atomic::{AtomicUsize, Ordering}},
 };
 use tart_driver::{Error, TartClient};
+
+// Avoid inheriting another test's writable executable descriptor during fork.
+static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -43,6 +46,7 @@ impl Drop for Fixture {
 
 #[test]
 fn discovers_executable_and_queries_version() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture
         .executable("test \"$#\" = 1 && test \"$1\" = --version || exit 9; printf '2.0.0\\n'");
@@ -53,6 +57,7 @@ fn discovers_executable_and_queries_version() {
 
 #[test]
 fn explicit_home_is_passed_to_child() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable("printf '%s' \"$TART_HOME\"");
     let client = TartClient::from_executable(path)
@@ -63,6 +68,7 @@ fn explicit_home_is_passed_to_child() {
 
 #[test]
 fn missing_and_non_executable_files_are_rejected() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     assert!(matches!(
         TartClient::discover_in(fixture.0.as_os_str()),
@@ -83,6 +89,7 @@ fn missing_and_non_executable_files_are_rejected() {
 
 #[test]
 fn reports_failed_command() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable("printf 'failure' >&2; exit 7");
     match TartClient::from_executable(path).unwrap().version() {
@@ -96,6 +103,7 @@ fn reports_failed_command() {
 
 #[test]
 fn rejects_empty_or_invalid_version() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     for body in ["printf '  \\n'", "printf '\\377'"] {
         let fixture = Fixture::new();
         let path = fixture.executable(body);
@@ -109,6 +117,7 @@ fn rejects_empty_or_invalid_version() {
 
 #[test]
 fn reports_spawn_failure() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable("exit 0");
     let client = TartClient::from_executable(&path).unwrap();
@@ -118,6 +127,7 @@ fn reports_spawn_failure() {
 
 #[test]
 fn lists_local_inventory() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable(r#"test "$*" = 'list --source local --format json' || exit 9
 printf '%s' '[{"Name":"dev","Source":"local","Running":true,"State":"running","Disk":null},{"Name":"base","Source":"local","Running":false,"State":"stopped","Size":12}]'"#);
@@ -130,6 +140,7 @@ printf '%s' '[{"Name":"dev","Source":"local","Running":true,"State":"running","D
 
 #[test]
 fn inspects_vm_with_spaces() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable(r#"test "$#" = 4 && test "$1" = get && test "$2" = 'my vm' && test "$3" = --format && test "$4" = json || exit 9
 printf '%s' '{"OS":"darwin","CPU":6,"Memory":8192,"Display":"1920x1080","MACAddress":"00:11:22:33:44:55","Running":false,"State":"suspended","Size":"12.345"}'"#);
@@ -150,6 +161,7 @@ printf '%s' '{"OS":"darwin","CPU":6,"Memory":8192,"Display":"1920x1080","MACAddr
 
 #[test]
 fn inventory_errors_are_not_empty_inventory() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     for body in ["printf 'not json'", "printf '[{}]'"] {
         let fixture = Fixture::new();
         let path = fixture.executable(body);
@@ -178,6 +190,7 @@ fn inventory_errors_are_not_empty_inventory() {
 
 #[test]
 fn clone_uses_local_names_and_disables_pruning() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable(r#"test "$#" = 3 && test "$1" = clone && test "$2" = 'golden vm' && test "$3" = worker && test "$TART_NO_AUTO_PRUNE" = 1"#);
     let client = TartClient::from_executable(path).unwrap();
@@ -195,6 +208,7 @@ fn clone_uses_local_names_and_disables_pruning() {
 
 #[test]
 fn configures_resources_and_rejects_zero() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable(r#"test "$#" = 6 && test "$1" = set && test "$2" = worker && test "$3" = --cpu && test "$4" = 4 && test "$5" = --memory && test "$6" = 8192"#);
     let client = TartClient::from_executable(path).unwrap();
@@ -224,6 +238,7 @@ fn configures_resources_and_rejects_zero() {
 
 #[test]
 fn mutation_times_out_and_reports_failed_exit() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable("exec sleep 30");
     let client = TartClient::from_executable(path).unwrap();
@@ -244,6 +259,7 @@ fn mutation_times_out_and_reports_failed_exit() {
 
 #[test]
 fn run_passes_headless_and_bridged_options() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable(r#"test "$#" = 4 && test "$1" = run && test "$2" = 'my vm' && test "$3" = --no-graphics && test "$4" = '--net-bridged=Wi-Fi'"#);
     let client = TartClient::from_executable(path).unwrap();
@@ -262,6 +278,7 @@ fn run_passes_headless_and_bridged_options() {
 
 #[test]
 fn run_wait_timeout_does_not_terminate_child() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable("sleep 1; exit 7");
     let client = TartClient::from_executable(path).unwrap();
@@ -282,6 +299,7 @@ fn run_wait_timeout_does_not_terminate_child() {
 
 #[test]
 fn dropping_run_handle_does_not_stop_child() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable("sleep 1; printf done > \"$TART_HOME/done\"");
     let client = TartClient::from_executable(path)
@@ -298,6 +316,7 @@ fn dropping_run_handle_does_not_stop_child() {
 
 #[test]
 fn stop_and_display_use_verified_flags() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable(r#"test "$*" = 'stop worker --timeout 1'"#);
     let client = TartClient::from_executable(path).unwrap();
@@ -321,6 +340,7 @@ fn stop_and_display_use_verified_flags() {
 
 #[test]
 fn ip_resolves_typed_address_and_flags() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable(
         r#"test "$*" = 'ip worker --resolver arp --wait 1' && printf '192.168.1.42\n'"#,
@@ -341,6 +361,7 @@ fn ip_resolves_typed_address_and_flags() {
 
 #[test]
 fn ip_rejects_invalid_output_and_times_out() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable("printf invalid");
     let client = TartClient::from_executable(path).unwrap();
@@ -369,6 +390,7 @@ fn ip_rejects_invalid_output_and_times_out() {
 
 #[test]
 fn deletion_requires_confirmed_absence() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let fixture = Fixture::new();
     let path = fixture.executable(
         r#"case "$*" in
@@ -408,6 +430,7 @@ fn deletion_requires_confirmed_absence() {
 
 #[test]
 fn bounded_inventory_and_inspection_parse_verified_schema() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     use std::time::Duration;
     let fixture = Fixture::new();
     let path = fixture.executable(r#"case "$*" in
@@ -433,16 +456,16 @@ fn bounded_inventory_and_inspection_parse_verified_schema() {
 
 #[test]
 fn bounded_observation_propagates_timeout_and_errors() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     use std::time::Duration;
     let fixture = Fixture::new();
     let path = fixture.executable("exec sleep 30");
     let client = TartClient::from_executable(path).unwrap();
     let timeout = Duration::from_millis(100);
-    assert!(matches!(client.list_timeout(timeout), Err(Error::TimedOut)));
-    assert!(matches!(
-        client.inspect_timeout("worker", timeout),
-        Err(Error::TimedOut)
-    ));
+    let result = client.list_timeout(timeout);
+    assert!(matches!(result, Err(Error::TimedOut)), "{result:?}");
+    let result = client.inspect_timeout("worker", timeout);
+    assert!(matches!(result, Err(Error::TimedOut)), "{result:?}");
     assert!(matches!(
         client.list_timeout(Duration::ZERO),
         Err(Error::TimedOut)
