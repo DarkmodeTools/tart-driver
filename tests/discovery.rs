@@ -96,13 +96,14 @@ fn reports_failed_command() {
 
 #[test]
 fn rejects_empty_or_invalid_version() {
-    let fixture = Fixture::new();
     for body in ["printf '  \\n'", "printf '\\377'"] {
+        let fixture = Fixture::new();
         let path = fixture.executable(body);
-        assert!(matches!(
-            TartClient::from_executable(path).unwrap().version(),
-            Err(Error::InvalidVersionOutput)
-        ));
+        let result = TartClient::from_executable(path).unwrap().version();
+        assert!(
+            matches!(result, Err(Error::InvalidVersionOutput)),
+            "unexpected result for {body}: {result:?}"
+        );
     }
 }
 
@@ -151,12 +152,15 @@ printf '%s' '{"OS":"darwin","CPU":6,"Memory":8192,"Display":"1920x1080","MACAddr
 fn inventory_errors_are_not_empty_inventory() {
     let fixture = Fixture::new();
     for body in ["printf 'not json'", "printf '[{}]'"] {
+        let fixture = Fixture::new();
         let path = fixture.executable(body);
-        assert!(matches!(
-            TartClient::from_executable(path).unwrap().list(),
-            Err(Error::InvalidInventory(_))
-        ));
+        let result = TartClient::from_executable(path).unwrap().list();
+        assert!(
+            matches!(result, Err(Error::InvalidInventory(_))),
+            "unexpected result for {body}: {result:?}"
+        );
     }
+    let fixture = Fixture::new();
     let path = fixture.executable("printf '[]'");
     assert!(
         TartClient::from_executable(path)
@@ -165,6 +169,7 @@ fn inventory_errors_are_not_empty_inventory() {
             .unwrap()
             .is_empty()
     );
+    let fixture = Fixture::new();
     let path = fixture.executable("exit 4");
     assert!(matches!(
         TartClient::from_executable(path).unwrap().list(),
