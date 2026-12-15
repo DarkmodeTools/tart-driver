@@ -18,10 +18,14 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotFound => write!(f, "Tart executable not found on PATH"),
-            Self::InvalidExecutable(path) => write!(f, "Not an executable file: {}", path.display()),
+            Self::InvalidExecutable(path) => {
+                write!(f, "Not an executable file: {}", path.display())
+            }
             Self::Io(error) => write!(f, "Tart I/O error: {error}"),
             Self::CommandFailed { status, .. } => write!(f, "Tart command failed: {status}"),
-            Self::InvalidVersionOutput => write!(f, "Tart returned empty or invalid UTF-8 version output"),
+            Self::InvalidVersionOutput => {
+                write!(f, "Tart returned empty or invalid UTF-8 version output")
+            }
         }
     }
 }
