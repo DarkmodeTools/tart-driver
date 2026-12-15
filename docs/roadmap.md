@@ -25,6 +25,8 @@ Forge M1 remains independent of live Tart operations. TD1–TD5 supply the mecha
 
 Linux fake-executable integration tests exercise argv, environment, exit status, malformed output and timeouts without Tart. Real Apple Silicon tests are opt-in, use disposable resources, and never modify golden images. Verify CLI flags and output against actual supported Tart versions before declaring compatibility. Follow AGENTS.md; enable existing CI when the crate is scaffolded.
 
-## Progress
+## Progress — 2026-12-15
 
-TD1 implementation in review: dependency-free crate, executable discovery, per-client home override and version query with fake executable tests. CI acceptance and real Tart verification pending. Lockfile is provisional until Cargo validates it.
+- TD1–TD5 implemented with Linux fake-executable tests; bounded inventory and standalone directory identity added.
+- TD6: initial downstream consumer integration and native disposable lifecycle passed on Apple Silicon with Tart 2.43.0. This covers the shared-NAT happy path, not every option or failure path.
+- Slice adoption, broader native tests, recovery validation and TD7 release remain outstanding. No general supported-version guarantee yet.
