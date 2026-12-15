@@ -150,7 +150,6 @@ printf '%s' '{"OS":"darwin","CPU":6,"Memory":8192,"Display":"1920x1080","MACAddr
 
 #[test]
 fn inventory_errors_are_not_empty_inventory() {
-    let fixture = Fixture::new();
     for body in ["printf 'not json'", "printf '[{}]'"] {
         let fixture = Fixture::new();
         let path = fixture.executable(body);
