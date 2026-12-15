@@ -130,6 +130,20 @@ impl TartClient {
         serde_json::from_slice(&output).map_err(Error::InvalidInventory)
     }
 
+    /// List local VMs with a caller-supplied observation deadline.
+    pub fn list_timeout(&self, timeout: Duration) -> Result<Vec<VmSummary>, Error> {
+        let output =
+            self.bounded_output(&["list", "--source", "local", "--format", "json"], timeout)?;
+        serde_json::from_slice(&output).map_err(Error::InvalidInventory)
+    }
+
+    /// Inspect a local VM with a caller-supplied observation deadline.
+    pub fn inspect_timeout(&self, name: &str, timeout: Duration) -> Result<VmDetails, Error> {
+        validate_local_name(name)?;
+        let output = self.bounded_output(&["get", name, "--format", "json"], timeout)?;
+        serde_json::from_slice(&output).map_err(Error::InvalidInventory)
+    }
+
     /// Clone a local VM without requesting overwrite or automatic pruning.
     pub fn clone_local(
         &self,
@@ -272,12 +286,7 @@ impl TartClient {
         let started = Instant::now();
         self.mutate(&["delete", name], timeout)?;
         let remaining = timeout.saturating_sub(started.elapsed());
-        let output = self.bounded_output(
-            &["list", "--source", "local", "--format", "json"],
-            remaining,
-        )?;
-        let inventory: Vec<VmSummary> =
-            serde_json::from_slice(&output).map_err(Error::InvalidInventory)?;
+        let inventory = self.list_timeout(remaining)?;
         if inventory.iter().any(|vm| vm.name == name) {
             return Err(Error::VmStillPresent);
         }

@@ -53,3 +53,7 @@ Schema references: [List.swift](https://github.com/openai/tart/blob/main/Sources
 ## TD5 IP and deletion
 
 `ip(name, resolver, wait_seconds, timeout)` returns an IPv4Addr using DHCP, ARP or guest agent. An IP is not proof of readiness. The outer deadline must exceed Tart's wait. `delete_local(name, timeout)` deletes one explicit local name and verifies absence in a fresh local inventory within the remaining budget. Errors do not prove absence; callers must authorize deletion and prevent concurrent replacement. No implicit stop or cleanup. Bounded capture discards stderr, limits stdout to 8 MiB and uses a reader thread which may outlive the deadline if descendants retain the pipe. Direct-child termination is best effort. Real installed Tart compatibility remains unverified.
+
+## Bounded inventory (TD6b)
+
+Use `list_timeout(Duration)` and `inspect_timeout(name, Duration)` in orchestration loops. Existing list/inspect methods remain unbounded for compatibility. Bounded calls share TD5 capture limits, discarded stderr and best-effort child termination; a reader may outlive the deadline if descendants retain stdout. Errors are not empty inventory. Inspection accepts local names only. Deletion verification uses the same bounded list API.
