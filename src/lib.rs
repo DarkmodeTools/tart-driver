@@ -132,7 +132,8 @@ impl TartClient {
 
     /// List local VMs with a caller-supplied observation deadline.
     pub fn list_timeout(&self, timeout: Duration) -> Result<Vec<VmSummary>, Error> {
-        let output = self.bounded_output(&["list", "--source", "local", "--format", "json"], timeout)?;
+        let output =
+            self.bounded_output(&["list", "--source", "local", "--format", "json"], timeout)?;
         serde_json::from_slice(&output).map_err(Error::InvalidInventory)
     }
 

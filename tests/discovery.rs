@@ -418,8 +418,17 @@ fn bounded_inventory_and_inspection_parse_verified_schema() {
     let client = TartClient::from_executable(path).unwrap();
     let timeout = Duration::from_secs(5);
     assert_eq!(client.list_timeout(timeout).unwrap()[0].name, "worker");
-    assert_eq!(client.inspect_timeout("worker", timeout).unwrap().memory_mib, 8192);
-    assert!(matches!(client.inspect_timeout("remote:tag", timeout), Err(Error::InvalidVmName)));
+    assert_eq!(
+        client
+            .inspect_timeout("worker", timeout)
+            .unwrap()
+            .memory_mib,
+        8192
+    );
+    assert!(matches!(
+        client.inspect_timeout("remote:tag", timeout),
+        Err(Error::InvalidVmName)
+    ));
 }
 
 #[test]
@@ -430,14 +439,26 @@ fn bounded_observation_propagates_timeout_and_errors() {
     let client = TartClient::from_executable(path).unwrap();
     let timeout = Duration::from_millis(100);
     assert!(matches!(client.list_timeout(timeout), Err(Error::TimedOut)));
-    assert!(matches!(client.inspect_timeout("worker", timeout), Err(Error::TimedOut)));
-    assert!(matches!(client.list_timeout(Duration::ZERO), Err(Error::TimedOut)));
+    assert!(matches!(
+        client.inspect_timeout("worker", timeout),
+        Err(Error::TimedOut)
+    ));
+    assert!(matches!(
+        client.list_timeout(Duration::ZERO),
+        Err(Error::TimedOut)
+    ));
     let fixture = Fixture::new();
     let path = fixture.executable("printf invalid");
     let client = TartClient::from_executable(path).unwrap();
-    assert!(matches!(client.list_timeout(Duration::from_secs(5)), Err(Error::InvalidInventory(_))));
+    assert!(matches!(
+        client.list_timeout(Duration::from_secs(5)),
+        Err(Error::InvalidInventory(_))
+    ));
     let fixture = Fixture::new();
     let path = fixture.executable("exit 7");
     let client = TartClient::from_executable(path).unwrap();
-    assert!(matches!(client.inspect_timeout("worker", Duration::from_secs(5)), Err(Error::CommandFailed { .. })));
+    assert!(matches!(
+        client.inspect_timeout("worker", Duration::from_secs(5)),
+        Err(Error::CommandFailed { .. })
+    ));
 }
