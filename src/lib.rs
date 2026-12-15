@@ -167,7 +167,10 @@ impl TartClient {
         match &options.network {
             Network::Shared => {}
             Network::Bridged(interface) => {
-                if interface.trim().is_empty() || interface == "list" || interface.chars().any(char::is_control) {
+                if interface.trim().is_empty()
+                    || interface == "list"
+                    || interface.chars().any(char::is_control)
+                {
                     return Err(Error::InvalidRunOptions);
                 }
                 command.arg(format!("--net-bridged={interface}"));
@@ -176,7 +179,10 @@ impl TartClient {
         if let Some(home) = &self.home {
             command.env("TART_HOME", home);
         }
-        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -193,16 +199,28 @@ impl TartClient {
         if timeout <= Duration::from_secs(u64::from(graceful_seconds)) {
             return Err(Error::InvalidRunOptions);
         }
-        self.mutate(&["stop", name, "--timeout", &graceful_seconds.to_string()], timeout)
+        self.mutate(
+            &["stop", name, "--timeout", &graceful_seconds.to_string()],
+            timeout,
+        )
     }
 
     /// Set display dimensions before starting a VM.
-    pub fn configure_display(&self, name: &str, width: u32, height: u32, timeout: Duration) -> Result<(), Error> {
+    pub fn configure_display(
+        &self,
+        name: &str,
+        width: u32,
+        height: u32,
+        timeout: Duration,
+    ) -> Result<(), Error> {
         validate_name(name)?;
         if width == 0 || height == 0 {
             return Err(Error::InvalidRunOptions);
         }
-        self.mutate(&["set", name, "--display", &format!("{width}x{height}")], timeout)
+        self.mutate(
+            &["set", name, "--display", &format!("{width}x{height}")],
+            timeout,
+        )
     }
 
     // Mutation output is discarded to avoid pipe backpressure or inherited
@@ -355,7 +373,11 @@ impl RunProcess {
     }
 
     pub fn try_wait(&mut self) -> Result<Option<ExitStatus>, Error> {
-        self.child.as_mut().expect("live handle").try_wait().map_err(Error::Io)
+        self.child
+            .as_mut()
+            .expect("live handle")
+            .try_wait()
+            .map_err(Error::Io)
     }
 
     /// Wait without killing the VM when the deadline expires.
@@ -379,9 +401,11 @@ impl Drop for RunProcess {
         if let Some(mut child) = self.child.take() {
             if !matches!(child.try_wait(), Ok(Some(_))) {
                 // Reap eventually without blocking the caller or stopping the VM.
-                let _ = std::thread::Builder::new().name("tart-reaper".into()).spawn(move || {
-                    let _ = child.wait();
-                });
+                let _ = std::thread::Builder::new()
+                    .name("tart-reaper".into())
+                    .spawn(move || {
+                        let _ = child.wait();
+                    });
             }
         }
     }

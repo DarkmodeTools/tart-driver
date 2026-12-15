@@ -247,9 +247,17 @@ fn run_passes_headless_and_bridged_options() {
     let fixture = Fixture::new();
     let path = fixture.executable(r#"test "$#" = 4 && test "$1" = run && test "$2" = 'my vm' && test "$3" = --no-graphics && test "$4" = '--net-bridged=Wi-Fi'"#);
     let client = TartClient::from_executable(path).unwrap();
-    let options = tart_driver::RunOptions { headless: true, network: tart_driver::Network::Bridged("Wi-Fi".into()) };
+    let options = tart_driver::RunOptions {
+        headless: true,
+        network: tart_driver::Network::Bridged("Wi-Fi".into()),
+    };
     let mut process = client.run("my vm", &options).unwrap();
-    assert!(process.wait_timeout(std::time::Duration::from_secs(5)).unwrap().success());
+    assert!(
+        process
+            .wait_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
@@ -259,15 +267,26 @@ fn run_wait_timeout_does_not_terminate_child() {
     let client = TartClient::from_executable(path).unwrap();
     let mut process = client.run("worker", &Default::default()).unwrap();
     drop(client);
-    assert!(matches!(process.wait_timeout(std::time::Duration::ZERO), Err(Error::TimedOut)));
-    assert_eq!(process.wait_timeout(std::time::Duration::from_secs(5)).unwrap().code(), Some(7));
+    assert!(matches!(
+        process.wait_timeout(std::time::Duration::ZERO),
+        Err(Error::TimedOut)
+    ));
+    assert_eq!(
+        process
+            .wait_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .code(),
+        Some(7)
+    );
 }
 
 #[test]
 fn dropping_run_handle_does_not_stop_child() {
     let fixture = Fixture::new();
     let path = fixture.executable("sleep 1; printf done > \"$TART_HOME/done\"");
-    let client = TartClient::from_executable(path).unwrap().with_home(&fixture.0);
+    let client = TartClient::from_executable(path)
+        .unwrap()
+        .with_home(&fixture.0);
     let process = client.run("worker", &Default::default()).unwrap();
     drop(process);
     let started = std::time::Instant::now();
@@ -284,10 +303,18 @@ fn stop_and_display_use_verified_flags() {
     let client = TartClient::from_executable(path).unwrap();
     let timeout = std::time::Duration::from_secs(5);
     client.stop("worker", 1, timeout).unwrap();
-    assert!(matches!(client.stop("worker", 5, timeout), Err(Error::InvalidRunOptions)));
+    assert!(matches!(
+        client.stop("worker", 5, timeout),
+        Err(Error::InvalidRunOptions)
+    ));
     let fixture = Fixture::new();
     let path = fixture.executable(r#"test "$*" = 'set worker --display 1920x1080'"#);
     let client = TartClient::from_executable(path).unwrap();
-    client.configure_display("worker", 1920, 1080, timeout).unwrap();
-    assert!(matches!(client.configure_display("worker", 0, 1080, timeout), Err(Error::InvalidRunOptions)));
+    client
+        .configure_display("worker", 1920, 1080, timeout)
+        .unwrap();
+    assert!(matches!(
+        client.configure_display("worker", 0, 1080, timeout),
+        Err(Error::InvalidRunOptions)
+    ));
 }
